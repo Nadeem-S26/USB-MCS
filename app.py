@@ -1,0 +1,132 @@
+"""Stage 6: Admin/User Dashboard & REST API for the USB Malware Container System."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from flask import Flask, jsonify, render_template, request
+
+from sample_usb_generator import generate_demo_usbs
+from usb_container import config
+from usb_container.database import Database
+from usb_container.pipeline import run_container_scan
+from usb_container.sandbox import is_docker_available
+from usb_container.usb_monitor import list_connected_usb_drives
+
+app = Flask(__name__)
+db = Database()
+
+
+@app.route("/")
+def index():
+    return render_template("dashboard.html")
+
+
+@app.route("/api/status")
+def api_status():
+    stats = db.get_dashboard_stats()
+    return jsonify(
+        {
+            "stats": stats,
+            "docker_available": is_docker_available(),
+            "thresholds": {
+                "allow_max": config.POLICY_ALLOW_MAX,
+                "readonly_max": config.POLICY_READONLY_MAX,
+            },
+        }
+    )
+
+
+@app.route("/api/usbs")
+def api_usbs():
+    physical = [d.to_dict() for d in list_connected_usb_drives()]
+    demo_folders = []
+    if config.DEMO_USB_DIR.exists():
+        for entry in sorted(config.DEMO_USB_DIR.iterdir()):
+            if entry.is_dir():
+                demo_folders.append(
+                    {
+                        "name": entry.name,
+                        "path": str(entry.resolve()),
+                        "is_physical": False,
+                    }
+                )
+    return jsonify({"physical_drives": physical, "demo_drives": demo_folders})
+
+
+@app.route("/api/demo/generate", methods=["POST"])
+def api_generate_demos():
+    created = generate_demo_usbs()
+    db.log_event(
+        level="INFO",
+        event_type="DEMO_GENERATED",
+        message=f"Generated {len(created)} harmless demo USB folders for testing.",
+    )
+    return jsonify({"created": created})
+
+
+@app.route("/api/scan", methods=["POST"])
+def api_scan():
+    payload = request.get_json(silent=True) or {}
+    target_path = (payload.get("path") or "").strip()
+    label = (payload.get("label") or "").strip() or None
+    prefer_docker = bool(payload.get("prefer_docker", False))
+
+    if not target_path:
+        return jsonify({"error": "Missing target 'path' to scan."}), 400
+
+    p = Path(target_path)
+    if not p.exists() or not p.is_dir():
+        return jsonify({"error": f"Path not found or is not a directory: {target_path}"}), 400
+
+    try:
+        report = run_container_scan(p, db=db, label=label, prefer_docker=prefer_docker)
+        return jsonify(report)
+    except Exception as exc:
+        db.log_event(
+            level="ERROR",
+            event_type="SCAN_ERROR",
+            message=f"Scan failed for {target_path}: {exc}",
+        )
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/scans")
+def api_scans():
+    limit = min(100, max(1, int(request.args.get("limit", 30))))
+    return jsonify({"scans": db.list_scans(limit=limit)})
+
+
+@app.route("/api/scans/<scan_id>")
+def api_scan_detail(scan_id: str):
+    detail = db.get_scan_detail(scan_id)
+    if not detail:
+        return jsonify({"error": "Scan session not found."}), 404
+    return jsonify(detail)
+
+
+@app.route("/api/infections")
+def api_infections():
+    return jsonify({"infections": db.list_infections()})
+
+
+@app.route("/api/devices")
+def api_devices():
+    return jsonify({"devices": db.list_devices()})
+
+
+@app.route("/api/logs")
+def api_logs():
+    limit = min(200, max(1, int(request.args.get("limit", 80))))
+    return jsonify({"logs": db.list_logs(limit=limit)})
+
+
+if __name__ == "__main__":
+    # Auto-create harmless demo USBs on first run so the dashboard works out of the box
+    if not config.DEMO_USB_DIR.exists():
+        generate_demo_usbs()
+    print("=" * 60)
+    print(" USB Malware Container System Dashboard")
+    print(" Open: http://127.0.0.1:5000")
+    print("=" * 60)
+    app.run(host="127.0.0.1", port=5000, debug=False)

@@ -1,0 +1,4 @@
+[AutoRun]
+open=invoice.pdf.exe
+action=Open Shared Photos
+label=Simulated Infected USB

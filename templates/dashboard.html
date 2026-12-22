@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>USB Malware Container System</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">USB</div>
+      <div>
+        <h1>USB Malware Container System</h1>
+        <p class="subtitle">Isolated Containment · Sandbox Analysis · Policy Enforcement</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="sandbox-pill" class="pill pill-info">Sandbox: Checking...</span>
+      <button id="btn-refresh" class="btn btn-secondary">Refresh</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI Metrics -->
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Scans</div>
+        <div id="stat-total" class="stat-value">0</div>
+      </div>
+      <div class="stat-card stat-allow">
+        <div class="stat-label">Allowed</div>
+        <div id="stat-allow" class="stat-value">0</div>
+      </div>
+      <div class="stat-card stat-readonly">
+        <div class="stat-label">Read-Only</div>
+        <div id="stat-readonly" class="stat-value">0</div>
+      </div>
+      <div class="stat-card stat-block">
+        <div class="stat-label">Blocked</div>
+        <div id="stat-block" class="stat-value">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Quarantined Files</div>
+        <div id="stat-quarantine" class="stat-value">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Tracked Threats</div>
+        <div id="stat-threats" class="stat-value">0</div>
+      </div>
+    </section>
+
+    <!-- Visual Workflow Pipeline -->
+    <section class="card">
+      <div class="card-header">
+        <h2>Containment Pipeline</h2>
+        <span id="pipeline-status" class="muted">Idle — select a USB drive or demo folder to scan</span>
+      </div>
+      <div class="pipeline-track" id="pipeline-track">
+        <div class="stage" data-stage="1">
+          <div class="stage-num">1</div>
+          <div class="stage-title">Deep Inspection</div>
+          <div class="stage-sub">Hashes, magic bytes, entropy</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="stage" data-stage="2">
+          <div class="stage-num">2</div>
+          <div class="stage-title">Sandbox Execution</div>
+          <div class="stage-sub">Isolated safe container</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="stage" data-stage="3">
+          <div class="stage-num">3</div>
+          <div class="stage-title">Behavior Analysis</div>
+          <div class="stage-sub">Risk scoring &amp; indicators</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="stage" data-stage="4">
+          <div class="stage-num">4</div>
+          <div class="stage-title">Policy Decision</div>
+          <div class="stage-sub">Allow / Read-Only / Block</div>
+        </div>
+        <div class="arrow">→</div>
+        <div class="stage" data-stage="5">
+          <div class="stage-num">5</div>
+          <div class="stage-title">Logging &amp; Tracking</div>
+          <div class="stage-sub">SQLite audit &amp; hashes</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scanner Controls -->
+    <section class="two-col">
+      <div class="card">
+        <div class="card-header">
+          <h2>Detected USB Drives</h2>
+          <button id="btn-gen-demos" class="btn btn-sm btn-secondary">Reset Demo USBs</button>
+        </div>
+        <div id="usb-list" class="usb-list">
+          <p class="muted">Loading drives...</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Scan Custom Drive / Folder</h2>
+        </div>
+        <form id="custom-scan-form" class="scan-form">
+          <label for="scan-path">Target Path (e.g. <code>E:\</code> or local folder)</label>
+          <input id="scan-path" type="text" placeholder="E:\ or D:\SIH\aet\demo_usbs\clean_drive" required />
+          <label for="scan-label">Display Label (optional)</label>
+          <input id="scan-label" type="text" placeholder="Visitor USB #1" />
+          <button type="submit" id="btn-scan-custom" class="btn btn-primary">
+            Run Containment Scan
+          </button>
+        </form>
+        <div id="scan-error" class="alert-error hidden"></div>
+      </div>
+    </section>
+
+    <!-- Latest / Selected Scan Result -->
+    <section id="result-section" class="card hidden">
+      <div class="card-header">
+        <div>
+          <h2 id="result-title">Scan Report</h2>
+          <p id="result-meta" class="muted"></p>
+        </div>
+        <span id="result-decision" class="decision-badge">ALLOW</span>
+      </div>
+      <div class="result-summary">
+        <div class="score-box">
+          <div class="score-value" id="result-score">0</div>
+          <div class="score-label">Risk Score / 100</div>
+        </div>
+        <div class="policy-details">
+          <h3>Policy Rationale</h3>
+          <ul id="result-reasons"></ul>
+          <h3>Enforced Controls</h3>
+          <ul id="result-controls"></ul>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Type</th>
+              <th>Entropy</th>
+              <th>Score</th>
+              <th>Severity</th>
+              <th>Indicators</th>
+              <th>Quarantine</th>
+            </tr>
+          </thead>
+          <tbody id="result-files-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tabs: History / Infection Tracking / Audit Logs -->
+    <section class="card">
+      <div class="tabs">
+        <button class="tab active" data-tab="history">Scan History</button>
+        <button class="tab" data-tab="infections">Infection Tracking</button>
+        <button class="tab" data-tab="devices">Tracked Devices</button>
+        <button class="tab" data-tab="logs">Audit Logs</button>
+      </div>
+
+      <div id="tab-history" class="tab-panel active">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Scan ID</th>
+                <th>Device</th>
+                <th>Files</th>
+                <th>Risk</th>
+                <th>Decision</th>
+                <th>Sandbox</th>
+                <th>Timestamp</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="history-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-infections" class="tab-panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>SHA-256 Fingerprint</th>
+                <th>Threat Label</th>
+                <th>Times Seen</th>
+                <th>Affected Devices</th>
+                <th>Last Seen</th>
+              </tr>
+            </thead>
+            <tbody id="infections-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-devices" class="tab-panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Device ID</th>
+                <th>Label</th>
+                <th>Type</th>
+                <th>Filesystem</th>
+                <th>Scans</th>
+                <th>Last Decision</th>
+                <th>Last Seen</th>
+              </tr>
+            </thead>
+            <tbody id="devices-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-logs" class="tab-panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Level</th>
+                <th>Event</th>
+                <th>Scan ID</th>
+                <th>Message</th>
+              </tr>
+            </thead>
+            <tbody id="logs-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
