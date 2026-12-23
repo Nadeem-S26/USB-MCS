@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request
@@ -14,12 +15,23 @@ from usb_container.sandbox import is_docker_available
 from usb_container.usb_monitor import list_connected_usb_drives
 
 app = Flask(__name__)
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+ASSET_VERSION = str(int(time.time()))
 db = Database()
+
+
+@app.after_request
+def disable_api_cache(response):
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 
 @app.route("/")
 def index():
-    return render_template("dashboard.html")
+    return render_template("dashboard.html", asset_version=ASSET_VERSION)
 
 
 @app.route("/api/status")
