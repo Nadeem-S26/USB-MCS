@@ -13,12 +13,14 @@ from usb_container.database import Database
 from usb_container.pipeline import run_container_scan
 from usb_container.sandbox import is_docker_available
 from usb_container.usb_monitor import list_connected_usb_drives
+from usb_container.watcher import USBWatcher
 
 app = Flask(__name__)
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 ASSET_VERSION = str(int(time.time()))
 db = Database()
+watcher = USBWatcher(db=db)
 
 
 @app.after_request
@@ -41,12 +43,32 @@ def api_status():
         {
             "stats": stats,
             "docker_available": is_docker_available(),
+            "watcher": watcher.get_status(),
             "thresholds": {
                 "allow_max": config.POLICY_ALLOW_MAX,
                 "readonly_max": config.POLICY_READONLY_MAX,
             },
         }
     )
+
+
+@app.route("/api/watcher")
+def api_watcher():
+    try:
+        since_id = max(0, int(request.args.get("since_id", 0)))
+    except ValueError:
+        since_id = 0
+    return jsonify(watcher.get_status(since_id=since_id))
+
+
+@app.route("/api/watcher/settings", methods=["POST"])
+def api_watcher_settings():
+    payload = request.get_json(silent=True) or {}
+    if "enabled" in payload:
+        watcher.set_enabled(bool(payload["enabled"]))
+    if "auto_scan" in payload:
+        watcher.set_auto_scan(bool(payload["auto_scan"]))
+    return jsonify(watcher.get_status())
 
 
 @app.route("/api/usbs")
@@ -137,8 +159,13 @@ if __name__ == "__main__":
     # Auto-create harmless demo USBs on first run so the dashboard works out of the box
     if not config.DEMO_USB_DIR.exists():
         generate_demo_usbs()
+    watcher.start()
     print("=" * 60)
     print(" USB Malware Container System Dashboard")
+    print(" Auto USB Plug-In Detection: ACTIVE (every 2.0s)")
     print(" Open: http://127.0.0.1:5000")
     print("=" * 60)
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    try:
+        app.run(host="127.0.0.1", port=5000, debug=False)
+    finally:
+        watcher.stop()

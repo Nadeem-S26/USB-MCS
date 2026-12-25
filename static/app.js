@@ -29,6 +29,9 @@ const state = {
   infections: [],
   logs: [],
   autoTimer: null,
+  watcherTimer: null,
+  lastWatcherEventId: null,
+  watcherEnabled: true,
   refreshing: false,
 };
 
@@ -155,6 +158,9 @@ async function fetchStatus() {
   }
   const t = data.thresholds || { allow_max: 24, readonly_max: 59 };
   $("#threshold-label").textContent = `Allow ≤${t.allow_max} · RO ≤${t.readonly_max} · Block ≥${t.readonly_max + 1}`;
+  if (data.watcher) {
+    renderWatcherStatus(data.watcher);
+  }
 }
 
 async function fetchUSBs() {
@@ -486,6 +492,112 @@ function renderReport(report) {
   bindCopyButtons();
 }
 
+/* ==================== Auto USB Watcher ==================== */
+function renderWatcherStatus(w) {
+  if (!w) return;
+  state.watcherEnabled = Boolean(w.enabled);
+
+  const dot = $("#watcher-dot");
+  const chipEl = $("#watcher-chip");
+  const sub = $("#watcher-sub");
+  const btn = $("#btn-toggle-watcher");
+  const autoBox = $("#toggle-autoscan");
+
+  autoBox.checked = Boolean(w.auto_scan);
+  btn.textContent = w.enabled ? "Pause" : "Resume";
+
+  if (w.active_scan_device) {
+    dot.className = "status-dot warn";
+    chipEl.textContent = "SCANNING";
+    chipEl.className = "chip chip-warning";
+    sub.textContent = `Auto-scanning newly inserted USB: ${w.active_scan_device}…`;
+  } else if (!w.enabled || !w.running) {
+    dot.className = "status-dot err";
+    chipEl.textContent = w.enabled ? "STOPPED" : "PAUSED";
+    chipEl.className = "chip chip-info";
+    sub.textContent = w.enabled
+      ? "Background watcher thread is not running."
+      : "USB plug-in monitoring is paused.";
+  } else {
+    dot.className = "status-dot";
+    chipEl.textContent = "MONITORING";
+    chipEl.className = "chip chip-allow";
+    const lastPoll = w.last_poll_at ? formatTime(w.last_poll_at).slice(11) : "—";
+    sub.textContent = `Polling every ${w.poll_interval}s · ${w.connected_count} physical USB(s) attached · last check ${lastPoll} UTC`;
+  }
+}
+
+async function pollWatcher() {
+  try {
+    const since = state.lastWatcherEventId === null ? 0 : state.lastWatcherEventId;
+    const data = await fetchJsonNoCache(`/api/watcher?since_id=${since}`);
+    renderWatcherStatus(data);
+
+    // On very first poll, just sync the cursor so old events don't spam toasts
+    if (state.lastWatcherEventId === null) {
+      state.lastWatcherEventId = data.latest_event_id || 0;
+      return;
+    }
+
+    const events = data.events || [];
+    if (!events.length) return;
+
+    state.lastWatcherEventId = data.latest_event_id || state.lastWatcherEventId;
+
+    let shouldRefresh = false;
+    for (const ev of events) {
+      if (ev.type === "connected") {
+        toast(`USB Plugged In: ${ev.label || ev.path}`, "ok");
+        if (data.auto_scan) {
+          setPipelineState("running", `USB detected — isolating ${ev.label || ev.path}…`);
+        }
+        shouldRefresh = true;
+      } else if (ev.type === "disconnected") {
+        toast(`USB Disconnected: ${ev.label || ev.path}`, "ok");
+        shouldRefresh = true;
+      } else if (ev.type === "scan_complete") {
+        const isBlock = ev.policy_action === "BLOCK";
+        toast(`Auto-Scan: ${ev.label} → ${ev.policy_action} (${ev.risk_score}/100)`, isBlock ? "err" : "ok");
+        setPipelineState("done", `${ev.scan_id} auto-completed → ${ev.policy_action} (${ev.risk_score}/100)`);
+        if (ev.scan_id) {
+          viewScan(ev.scan_id);
+        }
+        shouldRefresh = true;
+      } else if (ev.type === "error") {
+        toast(ev.message, "err");
+        setPipelineState("error", ev.message);
+        shouldRefresh = true;
+      }
+    }
+
+    if (shouldRefresh) {
+      await refreshAll(false);
+    }
+  } catch {
+    // Keep silent during background watcher poll to avoid toast spam
+  }
+}
+
+async function updateWatcherSettings(payload) {
+  try {
+    const res = await fetch("/api/watcher/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    renderWatcherStatus(data);
+    toast(
+      "enabled" in payload
+        ? `USB auto-detection ${payload.enabled ? "resumed" : "paused"}`
+        : `Auto-scan on plug-in ${payload.auto_scan ? "enabled" : "disabled"}`
+    );
+  } catch (err) {
+    toast(`Watcher update failed: ${err.message}`, "err");
+  }
+}
+
 /* ==================== Actions ==================== */
 async function refreshAll(manual = false) {
   if (state.refreshing) return;
@@ -638,9 +750,19 @@ $("#toggle-autorefresh").addEventListener("change", (e) => {
   }
 });
 
+$("#toggle-autoscan").addEventListener("change", (e) => {
+  updateWatcherSettings({ auto_scan: e.target.checked });
+});
+
+$("#btn-toggle-watcher").addEventListener("click", () => {
+  updateWatcherSettings({ enabled: !state.watcherEnabled });
+});
+
 $("#filter-history").addEventListener("input", renderHistoryTable);
 $("#filter-infections").addEventListener("input", renderInfections);
 $("#filter-logs").addEventListener("input", renderLogs);
 
-// Initial load
+// Initial load & start live USB watcher polling
 refreshAll(false);
+pollWatcher();
+state.watcherTimer = setInterval(pollWatcher, 2500);

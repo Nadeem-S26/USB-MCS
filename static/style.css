@@ -371,6 +371,36 @@ html, body {
   flex-shrink: 0;
 }
 
+/* ============== Watcher Bar ============== */
+.watcher-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 18px;
+  flex-wrap: wrap;
+}
+.watcher-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.watcher-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  flex-wrap: wrap;
+}
+.watcher-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* ============== Split Grid ============== */
 .split-grid {
   display: grid;
