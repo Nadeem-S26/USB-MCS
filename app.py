@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 
 from sample_usb_generator import generate_demo_usbs
 from usb_container import config
@@ -137,6 +139,51 @@ def api_scan_detail(scan_id: str):
     if not detail:
         return jsonify({"error": "Scan session not found."}), 404
     return jsonify(detail)
+
+
+@app.route("/api/scans/<scan_id>/export/json")
+def api_export_scan_json(scan_id: str):
+    detail = db.get_scan_detail(scan_id)
+    if not detail:
+        return jsonify({"error": "Scan session not found."}), 404
+
+    payload = {
+        "report_type": "USB-MCS Containment Audit Report",
+        "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "policy_thresholds": {
+            "allow_max": config.POLICY_ALLOW_MAX,
+            "readonly_max": config.POLICY_READONLY_MAX,
+        },
+        "scan": detail,
+    }
+    filename = f"{detail['scan_id']}_report.json"
+    return Response(
+        json.dumps(payload, indent=2),
+        mimetype="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        },
+    )
+
+
+@app.route("/api/scans/<scan_id>/export/pdf")
+def api_export_scan_pdf(scan_id: str):
+    detail = db.get_scan_detail(scan_id)
+    if not detail:
+        return jsonify({"error": "Scan session not found."}), 404
+
+    auto_print = request.args.get("print", "0") == "1"
+    generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("T", " ").replace("+00:00", " UTC")
+    return render_template(
+        "report_print.html",
+        scan=detail,
+        generated_at=generated_at,
+        auto_print=auto_print,
+        thresholds={
+            "allow_max": config.POLICY_ALLOW_MAX,
+            "readonly_max": config.POLICY_READONLY_MAX,
+        },
+    )
 
 
 @app.route("/api/infections")
