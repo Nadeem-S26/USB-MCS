@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>USB-MCS Report · {{ scan.scan_id }}</title>
+  <style>
+    :root {
+      --ink: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --surface: #f8fafc;
+      --allow: #047857;
+      --allow-bg: #ecfdf5;
+      --readonly: #b45309;
+      --readonly-bg: #fffbeb;
+      --block: #b91c1c;
+      --block-bg: #fef2f2;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+      background: #e2e8f0;
+      line-height: 1.45;
+      font-size: 13px;
+    }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: #09090b;
+      color: #fafafa;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+    }
+    .toolbar-title { font-weight: 600; font-size: 13px; }
+    .toolbar-actions { display: flex; gap: 8px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      border: 1px solid transparent;
+      font-family: inherit;
+    }
+    .btn-primary { background: #fafafa; color: #09090b; }
+    .btn-secondary { background: transparent; color: #fafafa; border-color: #3f3f46; }
+
+    .sheet {
+      max-width: 960px;
+      margin: 24px auto;
+      background: #ffffff;
+      padding: 36px 40px;
+      border-radius: 6px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+    }
+
+    .report-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      border-bottom: 2px solid var(--ink);
+      padding-bottom: 16px;
+      margin-bottom: 22px;
+    }
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    h1 { margin: 4px 0 6px; font-size: 22px; letter-spacing: -0.02em; }
+    .meta { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); }
+
+    .verdict {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 8px 16px;
+      border-radius: 6px;
+      border: 1.5px solid;
+      white-space: nowrap;
+    }
+    .verdict-ALLOW { color: var(--allow); background: var(--allow-bg); border-color: var(--allow); }
+    .verdict-READ_ONLY { color: var(--readonly); background: var(--readonly-bg); border-color: var(--readonly); }
+    .verdict-BLOCK { color: var(--block); background: var(--block-bg); border-color: var(--block); }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+    }
+    .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
+    .stat-val { font-size: 18px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 2px; }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    .box {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px 14px;
+      background: var(--surface);
+    }
+    .box h2 {
+      margin: 0 0 8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .box ul { margin: 0; padding-left: 16px; font-size: 12px; }
+    .box li { margin-bottom: 3px; }
+
+    .section-title {
+      margin: 22px 0 10px;
+      font-size: 14px;
+      font-weight: 700;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 5px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 8px 9px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; word-break: break-all; }
+    .badge {
+      display: inline-block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+    .sev-clean { background: var(--allow-bg); color: var(--allow); }
+    .sev-low { background: #eff6ff; color: #1d4ed8; }
+    .sev-medium { background: var(--readonly-bg); color: var(--readonly); }
+    .sev-high, .sev-critical { background: var(--block-bg); color: var(--block); }
+
+    .indicators { margin: 0; padding-left: 15px; font-size: 11px; color: #334155; }
+    .indicators li { margin-bottom: 2px; }
+
+    .footer {
+      margin-top: 26px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    @media print {
+      body { background: #ffffff; }
+      .toolbar { display: none !important; }
+      .sheet {
+        margin: 0;
+        padding: 12px 16px;
+        max-width: none;
+        box-shadow: none;
+        border-radius: 0;
+      }
+      tr { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="toolbar-title">USB-MCS Printable Report · {{ scan.scan_id }}</div>
+    <div class="toolbar-actions">
+      <a class="btn btn-secondary" href="/api/scans/{{ scan.scan_id }}/export/json">Download JSON</a>
+      <button class="btn btn-primary" onclick="window.print()">Print / Save as PDF</button>
+    </div>
+  </div>
+
+  <main class="sheet">
+    <header class="report-header">
+      <div>
+        <div class="eyebrow">USB Malware Container System · Containment Audit Report</div>
+        <h1>{{ scan.label }}</h1>
+        <div class="meta">
+          Scan ID: {{ scan.scan_id }} &nbsp;|&nbsp;
+          Device ID: {{ scan.device_id }} &nbsp;|&nbsp;
+          Sandbox: {{ scan.sandbox_mode }}<br />
+          Target: {{ scan.target_path }}<br />
+          Completed: {{ scan.completed_at }}
+        </div>
+      </div>
+      <div class="verdict verdict-{{ scan.policy_action }}">{{ scan.policy_action }}</div>
+    </header>
+
+    <section class="summary-grid">
+      <div class="stat">
+        <div class="stat-label">Risk Score</div>
+        <div class="stat-val">{{ scan.risk_score }}/100</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Total Files</div>
+        <div class="stat-val">{{ scan.total_files }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Clean</div>
+        <div class="stat-val">{{ scan.clean_files }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Suspicious</div>
+        <div class="stat-val">{{ scan.suspicious_files }}</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Blocked / Bad</div>
+        <div class="stat-val">{{ scan.malicious_files }}</div>
+      </div>
+    </section>
+
+    <section class="two-col">
+      <div class="box">
+        <h2>Policy Rationale</h2>
+        <ul>
+          {% for r in scan.reasons %}
+          <li>{{ r }}</li>
+          {% else %}
+          <li>No additional rationale recorded.</li>
+          {% endfor %}
+        </ul>
+      </div>
+      <div class="box">
+        <h2>Enforced Controls</h2>
+        <ul>
+          {% for c in scan.controls %}
+          <li>{{ c }}</li>
+          {% else %}
+          <li>Standard monitoring controls applied.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </section>
+
+    <h2 class="section-title">Inspected Artifacts ({{ scan.files | length }})</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 28%;">File / SHA-256</th>
+          <th style="width: 14%;">Detected Type</th>
+          <th style="width: 8%;">Entropy</th>
+          <th style="width: 8%;">Score</th>
+          <th style="width: 10%;">Severity</th>
+          <th style="width: 32%;">Indicators &amp; Vault Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in scan.files %}
+        <tr>
+          <td>
+            <strong>{{ f.relative_path }}</strong>
+            <div class="mono" style="color: var(--muted); margin-top: 2px;">{{ f.sha256 }}</div>
+          </td>
+          <td>{{ f.detected_type }}</td>
+          <td class="mono">{{ "%.2f"|format(f.entropy) }}</td>
+          <td class="mono"><strong>{{ f.risk_score }}</strong></td>
+          <td><span class="badge sev-{{ f.severity }}">{{ f.severity }}</span></td>
+          <td>
+            {% if f.quarantined %}
+            <div style="margin-bottom: 4px;"><span class="badge sev-critical">QUARANTINED</span></div>
+            {% endif %}
+            {% if f.indicators %}
+            <ul class="indicators">
+              {% for ind in f.indicators %}
+              <li>{{ ind }}</li>
+              {% endfor %}
+            </ul>
+            {% else %}
+            <span style="color: var(--muted);">Clean — no suspicious indicators.</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" style="text-align: center; color: var(--muted); padding: 16px;">No files were present in the scanned target.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <footer class="footer">
+      <span>Generated by USB-MCS · {{ generated_at }}</span>
+      <span>Policy Thresholds: Allow ≤{{ thresholds.allow_max }} · Read-Only ≤{{ thresholds.readonly_max }} · Block ≥{{ thresholds.readonly_max + 1 }}</span>
+    </footer>
+  </main>
+
+  {% if auto_print %}
+  <script>
+    window.addEventListener("load", () => {
+      setTimeout(() => window.print(), 250);
+    });
+  </script>
+  {% endif %}
+</body>
+</html>
