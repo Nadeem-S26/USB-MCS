@@ -229,7 +229,13 @@ function renderRecentScans() {
         <td class="mono"><strong>${s.risk_score}</strong>/100</td>
         <td>${chip(s.policy_action, s.policy_action)}</td>
         <td class="mono">${formatTime(s.completed_at)}</td>
-        <td class="col-right"><button type="button" class="btn btn-ghost btn-sm btn-view-scan" data-id="${esc(s.scan_id)}">Inspect</button></td>
+        <td class="col-right">
+          <div class="row-actions">
+            <a class="btn btn-ghost btn-sm" href="/api/scans/${encodeURIComponent(s.scan_id)}/export/json" download title="Download JSON report">JSON</a>
+            <a class="btn btn-ghost btn-sm" href="/api/scans/${encodeURIComponent(s.scan_id)}/export/pdf?print=1" target="_blank" rel="noopener" title="Export printable PDF report">PDF</a>
+            <button type="button" class="btn btn-ghost btn-sm btn-view-scan" data-id="${esc(s.scan_id)}">Inspect</button>
+          </div>
+        </td>
       </tr>
     `
     )
@@ -262,7 +268,13 @@ function renderHistoryTable() {
         <td>${chip(s.policy_action, s.policy_action)}</td>
         <td class="mono">${esc(s.sandbox_mode)}</td>
         <td class="mono">${formatTime(s.completed_at)}</td>
-        <td class="col-right"><button type="button" class="btn btn-ghost btn-sm btn-hist-view" data-id="${esc(s.scan_id)}">Inspect</button></td>
+        <td class="col-right">
+          <div class="row-actions">
+            <a class="btn btn-ghost btn-sm" href="/api/scans/${encodeURIComponent(s.scan_id)}/export/json" download title="Download JSON report">JSON</a>
+            <a class="btn btn-ghost btn-sm" href="/api/scans/${encodeURIComponent(s.scan_id)}/export/pdf?print=1" target="_blank" rel="noopener" title="Export printable PDF report">PDF</a>
+            <button type="button" class="btn btn-ghost btn-sm btn-hist-view" data-id="${esc(s.scan_id)}">Inspect</button>
+          </div>
+        </td>
       </tr>
     `
     )
@@ -407,6 +419,12 @@ function renderReport(report) {
 
   $("#result-title").textContent = `${label} · ${report.scan_id}`;
   $("#result-meta").textContent = `Sandbox: ${report.sandbox_mode} · Completed: ${formatTime(report.completed_at)} UTC`;
+
+  const encodedId = encodeURIComponent(report.scan_id);
+  const jsonBtn = $("#btn-export-json");
+  const pdfBtn = $("#btn-export-pdf");
+  if (jsonBtn) jsonBtn.href = `/api/scans/${encodedId}/export/json`;
+  if (pdfBtn) pdfBtn.href = `/api/scans/${encodedId}/export/pdf?print=1`;
 
   const badge = $("#result-decision");
   badge.textContent = policy.action;
