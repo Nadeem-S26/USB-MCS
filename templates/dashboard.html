@@ -105,6 +105,27 @@
             <input type="checkbox" id="toggle-autorefresh" />
             <span>Auto 10s</span>
           </label>
+          <div class="download-menu" id="download-menu">
+            <button type="button" id="btn-download-report" class="btn btn-primary">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>Download Report</span>
+            </button>
+            <div class="dropdown-panel hidden" id="download-dropdown">
+              <div class="dropdown-meta mono" id="download-target-label">Latest scan</div>
+              <a class="dropdown-item" id="menu-export-pdf" href="#" target="_blank" rel="noopener">
+                <span>Export as PDF</span>
+                <span class="chip chip-info">PRINT</span>
+              </a>
+              <a class="dropdown-item" id="menu-export-json" href="#" download>
+                <span>Download as JSON</span>
+                <span class="chip chip-info">.JSON</span>
+              </a>
+            </div>
+          </div>
           <button type="button" id="btn-refresh" class="btn btn-secondary">
             <svg class="refresh-icon" id="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="23 4 23 10 17 10"/>
@@ -286,11 +307,11 @@
               <div class="head-actions">
                 <a class="btn btn-secondary btn-sm" id="btn-export-json" href="#" download>
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                  <span>JSON</span>
+                  <span>Download JSON</span>
                 </a>
-                <a class="btn btn-secondary btn-sm" id="btn-export-pdf" href="#" target="_blank" rel="noopener">
+                <a class="btn btn-primary btn-sm" id="btn-export-pdf" href="#" target="_blank" rel="noopener">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
-                  <span>PDF Report</span>
+                  <span>Download PDF</span>
                 </a>
                 <span id="result-decision" class="verdict verdict-ALLOW">ALLOW</span>
                 <button type="button" class="icon-btn" id="btn-close-report" title="Hide report">

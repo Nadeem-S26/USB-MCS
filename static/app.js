@@ -28,6 +28,7 @@ const state = {
   scans: [],
   infections: [],
   logs: [],
+  activeScanId: null,
   autoTimer: null,
   watcherTimer: null,
   lastWatcherEventId: null,
@@ -282,11 +283,36 @@ function renderHistoryTable() {
   $$(".btn-hist-view").forEach((b) => b.addEventListener("click", () => viewScan(b.dataset.id)));
 }
 
+function updateDownloadMenu() {
+  const targetId = state.activeScanId || (state.scans[0] && state.scans[0].scan_id) || null;
+  const labelEl = $("#download-target-label");
+  const pdfLink = $("#menu-export-pdf");
+  const jsonLink = $("#menu-export-json");
+  if (!labelEl || !pdfLink || !jsonLink) return;
+
+  if (!targetId) {
+    labelEl.textContent = "No scans available yet";
+    pdfLink.href = "#";
+    jsonLink.href = "#";
+    pdfLink.classList.add("disabled");
+    jsonLink.classList.add("disabled");
+    return;
+  }
+
+  const enc = encodeURIComponent(targetId);
+  labelEl.textContent = state.activeScanId ? `Selected: ${targetId}` : `Latest: ${targetId}`;
+  pdfLink.href = `/api/scans/${enc}/export/pdf?print=1`;
+  jsonLink.href = `/api/scans/${enc}/export/json`;
+  pdfLink.classList.remove("disabled");
+  jsonLink.classList.remove("disabled");
+}
+
 async function fetchHistory() {
   const data = await fetchJsonNoCache("/api/scans?limit=60");
   state.scans = data.scans || [];
   renderRecentScans();
   renderHistoryTable();
+  updateDownloadMenu();
 }
 
 function renderInfections() {
@@ -421,6 +447,8 @@ function renderReport(report) {
   $("#result-meta").textContent = `Sandbox: ${report.sandbox_mode} · Completed: ${formatTime(report.completed_at)} UTC`;
 
   const encodedId = encodeURIComponent(report.scan_id);
+  state.activeScanId = report.scan_id;
+  updateDownloadMenu();
   const jsonBtn = $("#btn-export-json");
   const pdfBtn = $("#btn-export-pdf");
   if (jsonBtn) jsonBtn.href = `/api/scans/${encodedId}/export/json`;
@@ -717,7 +745,30 @@ $$(".nav-item").forEach((btn) => btn.addEventListener("click", () => switchView(
 $("#btn-menu").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
 $("#btn-refresh").addEventListener("click", () => refreshAll(true));
 $("#btn-view-all-scans").addEventListener("click", () => switchView("history"));
-$("#btn-close-report").addEventListener("click", () => $("#result-section").classList.add("hidden"));
+$("#btn-close-report").addEventListener("click", () => {
+  $("#result-section").classList.add("hidden");
+  state.activeScanId = null;
+  updateDownloadMenu();
+});
+
+// Topbar Download Report dropdown
+const dlBtn = $("#btn-download-report");
+const dlPanel = $("#download-dropdown");
+if (dlBtn && dlPanel) {
+  dlBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    updateDownloadMenu();
+    dlPanel.classList.toggle("hidden");
+  });
+  dlPanel.addEventListener("click", () => {
+    setTimeout(() => dlPanel.classList.add("hidden"), 120);
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#download-menu")) {
+      dlPanel.classList.add("hidden");
+    }
+  });
+}
 
 $("#btn-gen-demos").addEventListener("click", async () => {
   try {
