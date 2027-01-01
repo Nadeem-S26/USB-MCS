@@ -55,6 +55,18 @@ class TestUSBMalwareContainer(unittest.TestCase):
         self.assertIsNotNone(detail)
         self.assertEqual(detail["scan_id"], r["scan_id"])
 
+    def test_archive_inspection_detects_macro_and_traversal(self) -> None:
+        report = run_container_scan(self.demo_paths["infected_drive"], self.db, label="Archive Test")
+        docx = next(
+            (f for f in report["behavior"]["file_assessments"] if f["filename"] == "project_docs.docx"),
+            None,
+        )
+        self.assertIsNotNone(docx)
+        codes = {finding["code"] for finding in docx["findings"]}
+        self.assertIn("ARCHIVE_PATH_TRAVERSAL", codes)
+        self.assertIn("ARCHIVE_EMBEDDED_MACRO", codes)
+        self.assertGreaterEqual(docx["risk_score"], 60)
+
 
 if __name__ == "__main__":
     unittest.main()
