@@ -7,6 +7,7 @@ import math
 import os
 import re
 import stat
+import zipfile
 from collections import Counter
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -176,6 +177,238 @@ def _severity_from_weight(weight: int) -> str:
     return "info"
 
 
+def inspect_zip_archive(
+    file_path: Path,
+    ext: str,
+    known_bad_hashes: dict[str, str],
+) -> List[InspectionFinding]:
+    """Safely inspect ZIP / OOXML / JAR archives strictly in memory (never extracts to disk)."""
+    findings: List[InspectionFinding] = []
+    nested_archive_exts = {".zip", ".rar", ".7z", ".tar", ".gz"}
+
+    try:
+        with zipfile.ZipFile(file_path, "r") as zf:
+            infos = zf.infolist()
+
+            if len(infos) > config.ARCHIVE_MAX_ENTRIES:
+                findings.append(
+                    InspectionFinding(
+                        code="ARCHIVE_EXCESSIVE_ENTRIES",
+                        category="Archive",
+                        severity="high",
+                        weight=28,
+                        message=f"Archive contains {len(infos)} entries (exceeds limit {config.ARCHIVE_MAX_ENTRIES})",
+                    )
+                )
+
+            total_uncompressed = sum(i.file_size for i in infos)
+            total_compressed = sum(i.compress_size for i in infos)
+            if total_uncompressed > config.ARCHIVE_MAX_UNCOMPRESSED_BYTES:
+                findings.append(
+                    InspectionFinding(
+                        code="ARCHIVE_ZIP_BOMB_SIZE",
+                        category="Archive",
+                        severity="critical",
+                        weight=55,
+                        message=f"Archive expands to {total_uncompressed // (1024 * 1024)} MB (possible zip bomb)",
+                    )
+                )
+            elif total_compressed > 0 and total_uncompressed > 1024 * 1024:
+                ratio = total_uncompressed / total_compressed
+                if ratio >= config.ARCHIVE_MAX_RATIO:
+                    findings.append(
+                        InspectionFinding(
+                            code="ARCHIVE_ZIP_BOMB_RATIO",
+                            category="Archive",
+                            severity="critical",
+                            weight=50,
+                            message=f"Extreme archive compression ratio ({ratio:.1f}:1) indicates potential zip bomb",
+                        )
+                    )
+
+            has_traversal = False
+            has_encrypted = False
+            has_macro = False
+            has_nested = False
+            risky_members: List[str] = []
+            double_ext_members: List[str] = []
+            autorun_members: List[str] = []
+            matched_bad_hash: Optional[str] = None
+            matched_patterns: set[str] = set()
+            total_bytes_read = 0
+
+            for info in infos[: config.ARCHIVE_MAX_ENTRIES]:
+                name = info.filename
+                norm = name.replace("\\", "/")
+                parts = [p for p in norm.split("/") if p]
+                member_base = parts[-1] if parts else name
+                member_lower = member_base.lower()
+                member_ext = Path(member_base).suffix.lower()
+
+                # Zip Slip / path traversal detection
+                if (
+                    norm.startswith("/")
+                    or re.match(r"^[a-zA-Z]:/", norm)
+                    or ".." in parts
+                ):
+                    has_traversal = True
+
+                # Encrypted entry flag
+                if info.flag_bits & 0x1:
+                    has_encrypted = True
+
+                # Office macro payloads (even when disguised inside .docx / .xlsx)
+                norm_lower = norm.lower()
+                if (
+                    member_lower in {"vbaproject.bin", "vbadata.xml"}
+                    or "/macrosheets/" in norm_lower
+                    or member_lower.endswith(".vba")
+                ):
+                    has_macro = True
+
+                if member_lower in config.AUTO_EXEC_FILENAMES:
+                    autorun_members.append(member_base)
+
+                if _has_double_extension(member_base):
+                    double_ext_members.append(member_base)
+                elif member_ext in config.EXECUTABLE_EXTENSIONS or member_ext in config.SCRIPT_EXTENSIONS:
+                    risky_members.append(member_base)
+                elif member_ext in nested_archive_exts:
+                    has_nested = True
+
+                # In-memory read-only scan of small unencrypted entries
+                if (
+                    not info.is_dir()
+                    and not (info.flag_bits & 0x1)
+                    and info.file_size <= config.ARCHIVE_MAX_MEMBER_READ_BYTES
+                    and total_bytes_read + info.file_size <= config.ARCHIVE_MAX_TOTAL_READ_BYTES
+                ):
+                    try:
+                        data = zf.read(info)
+                        total_bytes_read += len(data)
+                        member_hash = hashlib.sha256(data).hexdigest()
+                        if member_hash in known_bad_hashes and not matched_bad_hash:
+                            matched_bad_hash = f"{member_base} ({known_bad_hashes[member_hash]})"
+                        if member_ext in config.SCRIPT_EXTENSIONS or member_ext in {".txt", ".xml", ".inf", ".ini", ".rels"}:
+                            text = data.decode("latin-1", errors="ignore")
+                            for pattern, category, weight, desc in COMPILED_PATTERNS:
+                                if desc not in matched_patterns and pattern.search(text):
+                                    matched_patterns.add(desc)
+                                    findings.append(
+                                        InspectionFinding(
+                                            code=f"ARCHIVE_PATTERN_{category.upper()}",
+                                            category=category,
+                                            severity=_severity_from_weight(weight),
+                                            weight=weight,
+                                            message=f"Inside archive ({member_base}): {desc}",
+                                        )
+                                    )
+                    except (RuntimeError, zipfile.BadZipFile, OSError):
+                        continue
+
+            if has_traversal:
+                findings.append(
+                    InspectionFinding(
+                        code="ARCHIVE_PATH_TRAVERSAL",
+                        category="Archive",
+                        severity="critical",
+                        weight=55,
+                        message="Archive contains path-traversal entry (Zip Slip risk, e.g. '../')",
+                    )
+                )
+            if has_macro:
+                disguised = ext in {".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp"}
+                findings.append(
+                    InspectionFinding(
+                        code="ARCHIVE_EMBEDDED_MACRO",
+                        category="Macro",
+                        severity="high" if disguised else "medium",
+                        weight=40 if disguised else 25,
+                        message=(
+                            "Embedded VBA macro payload detected inside standard Office document"
+                            if disguised
+                            else "Archive contains embedded VBA macro payload (vbaProject.bin)"
+                        ),
+                    )
+                )
+            if has_encrypted:
+                findings.append(
+                    InspectionFinding(
+                        code="ARCHIVE_ENCRYPTED_ENTRIES",
+                        category="Evasion",
+                        severity="medium",
+                        weight=20,
+                        message="Archive contains password-encrypted entries that bypass static content inspection",
+                    )
+                )
+            if double_ext_members:
+                sample_list = ", ".join(double_ext_members[:3])
+                findings.append(
+                    InspectionFinding(
+                        code="ARCHIVE_DOUBLE_EXTENSION",
+                        category="Masquerading",
+                        severity="high",
+                        weight=35,
+                        message=f"Archive hides double-extension file(s): {sample_list}",
+                    )
+                )
+            if autorun_members:
+                findings.append(
+                    InspectionFinding(
+                        code="ARCHIVE_AUTORUN_MEMBER",
+                        category="Persistence",
+                        severity="high",
+                        weight=30,
+                        message=f"Archive contains autorun file(s): {', '.join(autorun_members[:3])}",
+                    )
+                )
+            if risky_members:
+                sample_list = ", ".join(risky_members[:4])
+                findings.append(
+                    InspectionFinding(
+                        code="ARCHIVE_EMBEDDED_EXECUTABLE",
+                        category="Archive",
+                        severity="high" if any(Path(m).suffix.lower() in config.EXECUTABLE_EXTENSIONS for m in risky_members) else "medium",
+                        weight=30 if any(Path(m).suffix.lower() in config.EXECUTABLE_EXTENSIONS for m in risky_members) else 18,
+                        message=f"Archive contains executable/script file(s): {sample_list}",
+                    )
+                )
+            if has_nested:
+                findings.append(
+                    InspectionFinding(
+                        code="ARCHIVE_NESTED_ARCHIVE",
+                        category="Evasion",
+                        severity="low",
+                        weight=12,
+                        message="Archive contains nested archive(s) (possible evasion layering)",
+                    )
+                )
+            if matched_bad_hash:
+                findings.append(
+                    InspectionFinding(
+                        code="ARCHIVE_KNOWN_BAD_HASH",
+                        category="KnownSignature",
+                        severity="critical",
+                        weight=90,
+                        message=f"Archive member matches flagged hash: {matched_bad_hash}",
+                    )
+                )
+    except zipfile.BadZipFile:
+        findings.append(
+            InspectionFinding(
+                code="ARCHIVE_CORRUPT",
+                category="Archive",
+                severity="medium",
+                weight=15,
+                message="Archive header is malformed or corrupted",
+            )
+        )
+    except OSError:
+        pass
+
+    return findings
+
+
 def inspect_file(file_path: Path, root_dir: Path, known_bad_hashes: dict[str, str]) -> FileInspection:
     """Perform static deep inspection on a single file."""
     rel_path = str(file_path.relative_to(root_dir))
@@ -226,6 +459,10 @@ def inspect_file(file_path: Path, root_dir: Path, known_bad_hashes: dict[str, st
                 message=f"PDF content detected under unexpected extension '{ext}'",
             )
         )
+
+    # Safe in-memory archive inspection for ZIP / OOXML / JAR or any file with PK magic bytes
+    if magic_cat == "zip_office" or ext in config.ARCHIVE_EXTENSIONS:
+        findings.extend(inspect_zip_archive(file_path, ext, known_bad_hashes))
 
     # Known bad hash check (both static test hashes + historical infection DB hashes)
     if sha256 in known_bad_hashes:

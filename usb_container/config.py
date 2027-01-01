@@ -60,3 +60,14 @@ DOCKER_TIMEOUT_SECONDS = 15
 # Auto USB plug-in detection settings
 USB_POLL_INTERVAL_SECONDS = 2.0
 AUTO_SCAN_ON_INSERT = True
+
+# Safe in-memory archive inspection limits (ZIP / OOXML / JAR)
+ARCHIVE_EXTENSIONS = {
+    ".zip", ".docx", ".xlsx", ".pptx", ".docm", ".xlsm", ".pptm",
+    ".dotm", ".xltm", ".jar", ".apk", ".odt", ".ods", ".odp",
+}
+ARCHIVE_MAX_ENTRIES = 500
+ARCHIVE_MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024  # 100 MB safety cap
+ARCHIVE_MAX_RATIO = 100.0                           # Flag zip-bomb compression ratio
+ARCHIVE_MAX_MEMBER_READ_BYTES = 256 * 1024          # Read at most 256 KB per entry
+ARCHIVE_MAX_TOTAL_READ_BYTES = 2 * 1024 * 1024      # Read at most 2 MB total per archive
