@@ -7,6 +7,7 @@ header markers, or harmless test comments so all three policy decisions
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
 from usb_container import config
@@ -88,6 +89,12 @@ def generate_demo_usbs(base_dir: Path = config.DEMO_USB_DIR) -> dict[str, str]:
         "# reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v Test\n",
         encoding="utf-8",
     )
+    # Inert mock ZIP archive containing a harmless traversal entry + embedded macro marker
+    mock_zip_path = infected_dir / "project_docs.docx"
+    with zipfile.ZipFile(mock_zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", "<doc>Harmless mock OOXML test document.</doc>")
+        zf.writestr("word/vbaProject.bin", "HARMLESS_MACRO_PLACEHOLDER")
+        zf.writestr("../escape_test.txt", "Harmless Zip Slip test marker.")
 
     return {
         "clean_drive": str(clean_dir),
